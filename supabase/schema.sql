@@ -2,8 +2,6 @@
 -- This script creates tables if missing and refreshes RLS policies/functions.
 -- It does NOT drop tables or delete application data.
 
-create extension if not exists pgcrypto;
-
 create table if not exists public.profiles (
   id uuid primary key references auth.users(id) on delete cascade,
   display_name text not null check (char_length(display_name) between 2 and 32),
@@ -16,7 +14,7 @@ create table if not exists public.communities (
   name text not null check (char_length(name) between 2 and 60),
   owner_id uuid not null references auth.users(id) on delete cascade,
   is_private boolean not null default true,
-  invite_code text unique not null default encode(gen_random_bytes(8), 'hex'),
+  invite_code text unique not null default replace(gen_random_uuid()::text, '-', ''),
   created_at timestamptz not null default now()
 );
 
@@ -191,6 +189,7 @@ drop policy if exists "communities_insert_owner" on public.communities;
 drop policy if exists "communities_update_owner" on public.communities;
 drop policy if exists "members_select_community" on public.community_members;
 drop policy if exists "members_delete_admin" on public.community_members;
+drop policy if exists "members_leave_self" on public.community_members;
 drop policy if exists "channels_select_member" on public.channels;
 drop policy if exists "channels_insert_admin" on public.channels;
 drop policy if exists "messages_select_member" on public.messages;
@@ -237,6 +236,10 @@ using (
   public.is_community_admin(community_id)
   and user_id <> auth.uid()
 );
+
+create policy "members_leave_self" on public.community_members
+for delete to authenticated
+using (user_id = auth.uid() and role <> 'owner');
 
 create policy "channels_select_member" on public.channels
 for select to authenticated
